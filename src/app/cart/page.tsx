@@ -1,203 +1,197 @@
-'use client';
+﻿'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import {
-  Minus,
-  Plus,
-  Trash2,
-  ShoppingBag,
-  ArrowRight,
-  Truck,
-} from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Trash2, ArrowRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { useCart, FREE_SHIPPING_THRESHOLD } from '@/context/CartContext';
-import { formatPrice } from '@/data/products';
+import { useCart } from '@/context/CartContext';
+
+const FREE_SHIPPING_THRESHOLD = 150;
+const FLAT_SHIPPING_FEE = 12;
 
 export default function CartPage() {
-  const {
-    items,
-    updateQuantity,
-    removeItem,
-    clearCart,
-    subtotal,
-    shipping,
-    total,
-  } = useCart();
-  const [mounted, setMounted] = useState(false);
+  const { items, updateQuantity, removeItem, subtotal } = useCart();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => setMounted(true), []);
+  const shipping = subtotal >= FREE_SHIPPING_THRESHOLD || items.length === 0 ? 0 : FLAT_SHIPPING_FEE;
+  const total = subtotal + shipping;
+  const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
 
-  if (!mounted) return null;
+  const handleCheckout = async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const payload = items.map((item: any) => ({
+        name: item.product?.name ?? item.name ?? 'KINETIC Product',
+        price: item.product?.price ?? item.price ?? 0,
+        image: item.product?.image ?? item.image ?? item.product?.images?.[0] ?? '',
+        quantity: item.quantity ?? 1,
+      }));
+
+      const res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: payload }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'Failed to start checkout session.');
+      }
+
+      window.location.href = data.url;
+    } catch (err: any) {
+      setError(err.message || 'Something went wrong during checkout.');
+      setLoading(false);
+    }
+  };
 
   if (items.length === 0) {
     return (
-      <div className="mx-auto flex max-w-7xl flex-col items-center gap-5 px-4 py-28 text-center">
-        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted">
-          <ShoppingBag className="h-9 w-9 text-muted-foreground" />
-        </div>
-        <div>
-          <h1 className="font-display text-2xl font-bold">Your cart is empty</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Looks like you haven&apos;t added anything yet.
-          </p>
-        </div>
-        <Button size="lg" asChild>
+      <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 text-center">
+        <ShoppingBag className="h-14 w-14 text-muted-foreground mb-4" />
+        <h1 className="text-2xl font-bold tracking-tight mb-2">Your cart is empty</h1>
+        <p className="text-muted-foreground mb-6 max-w-sm">
+          Looks like you haven&apos;t added anything yet. Browse our latest gear to get started.
+        </p>
+        <Button asChild>
           <Link href="/products">
-            Start Shopping <ArrowRight className="ml-2 h-4 w-4" />
+            Explore Products
+            <ArrowRight className="ml-2 h-4 w-4" />
           </Link>
         </Button>
       </div>
     );
   }
 
-  const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
-
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-8">
-        <h1 className="font-display text-3xl font-bold sm:text-4xl">
-          Shopping Cart
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {items.reduce((s, i) => s + i.quantity, 0)} items in your cart
-        </p>
-      </div>
+    <div className="max-w-6xl mx-auto px-4 py-12">
+      <h1 className="text-3xl font-bold tracking-tight mb-8">Shopping Cart</h1>
 
-      <div className="grid gap-8 lg:grid-cols-3">
-        {/* Items */}
-        <div className="lg:col-span-2">
-          {remaining > 0 ? (
-            <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-              <Truck className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              Add <strong>{formatPrice(remaining)}</strong> more to unlock free shipping
-            </div>
-          ) : (
-            <div className="mb-4 flex items-center gap-2 rounded-xl border border-green-500/40 bg-green-500/10 px-4 py-3 text-sm font-medium text-green-700 dark:text-green-400">
-              <Truck className="h-4 w-4 shrink-0" />
-              Your order qualifies for free shipping
-            </div>
-          )}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        {/* Cart Items */}
+        <div className="lg:col-span-2 space-y-4">
+          {items.map((item: any) => {
+            const product = item.product ?? item;
+            const id = product.id ?? item.id;
+            const name = product.name ?? 'Product';
+            const price = Number(product.price ?? 0);
+            const image = product.image ?? product.images?.[0] ?? '';
+            const quantity = item.quantity ?? 1;
 
-          <ul className="divide-y">
-            {items.map((item) => (
-              <li key={item.productId} className="flex gap-4 py-5">
-                <Link
-                  href={`/products/${item.productId}`}
-                  className="shrink-0 overflow-hidden rounded-xl border"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
+            return (
+              <div
+                key={id}
+                className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl border bg-card"
+              >
+                {image && (
                   <img
-                    src={item.image}
-                    alt={item.name}
-                    className="h-24 w-24 object-cover transition-transform duration-300 hover:scale-105 sm:h-28 sm:w-28"
+                    src={image}
+                    alt={name}
+                    className="w-24 h-24 object-cover rounded-lg border shrink-0"
                   />
-                </Link>
+                )}
 
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/products/${item.productId}`}
-                        className="font-display font-semibold leading-snug hover:text-primary sm:text-lg"
-                      >
-                        {item.name}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {formatPrice(item.price)} each
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => removeItem(item.productId)}
-                      className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      aria-label={`Remove ${item.name}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                <div className="flex-1 min-w-0">
+                  <Link
+                    href={`/products/${id}`}
+                    className="font-semibold hover:underline line-clamp-1"
+                  >
+                    {name}
+                  </Link>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    ${price.toFixed(2)} each
+                  </p>
 
-                  <div className="mt-auto flex items-center justify-between pt-3">
-                    <div className="flex h-9 items-center rounded-lg border">
+                  <div className="flex items-center gap-3 mt-3">
+                    <div className="flex items-center border rounded-md">
                       <button
-                        className="flex h-full w-9 items-center justify-center transition-colors hover:text-primary disabled:opacity-30"
-                        onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                        onClick={() => updateQuantity(id, Math.max(1, quantity - 1))}
+                        className="p-2 hover:bg-muted transition"
                         aria-label="Decrease quantity"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
-                      <span className="w-9 text-center text-sm font-semibold">
-                        {item.quantity}
-                      </span>
+                      <span className="px-3 text-sm font-medium">{quantity}</span>
                       <button
-                        className="flex h-full w-9 items-center justify-center transition-colors hover:text-primary disabled:opacity-30"
-                        onClick={() => updateQuantity(item.productId, item.quantity + 1)}
-                        disabled={item.quantity >= item.stock}
+                        onClick={() => updateQuantity(id, quantity + 1)}
+                        className="p-2 hover:bg-muted transition"
                         aria-label="Increase quantity"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <span className="font-display text-lg font-bold">
-                      {formatPrice(item.price * item.quantity)}
-                    </span>
+
+                    <button
+                      onClick={() => removeItem(id)}
+                      className="text-sm text-destructive hover:underline flex items-center gap-1"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
                   </div>
                 </div>
-              </li>
-            ))}
-          </ul>
 
-          <div className="flex justify-between pt-4">
-            <Button variant="ghost" asChild>
-              <Link href="/products">← Continue shopping</Link>
-            </Button>
-            <Button
-              variant="ghost"
-              className="text-muted-foreground hover:text-destructive"
-              onClick={clearCart}
-            >
-              Clear cart
-            </Button>
-          </div>
+                <div className="font-semibold text-right self-end sm:self-center">
+                  ${(price * quantity).toFixed(2)}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        {/* Summary */}
-        <div className="lg:col-span-1">
-          <div className="sticky top-24 rounded-2xl border bg-card p-6">
-            <h2 className="font-display text-lg font-bold">Order Summary</h2>
-            <div className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subtotal</span>
-                <span className="font-medium">{formatPrice(subtotal)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Shipping</span>
-                <span className="font-medium">
-                  {shipping === 0 ? (
-                    <span className="text-green-600 dark:text-green-400">Free</span>
-                  ) : (
-                    formatPrice(shipping)
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Estimated tax</span>
-                <span className="text-muted-foreground">Calculated at checkout</span>
-              </div>
-              <Separator />
-              <div className="flex justify-between font-display text-lg font-bold">
-                <span>Total</span>
-                <span>{formatPrice(total)}</span>
-              </div>
+        {/* Order Summary */}
+        <div className="p-6 rounded-xl border bg-card h-fit space-y-5">
+          <h2 className="text-xl font-semibold">Order Summary</h2>
+
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Subtotal</span>
+              <span>${subtotal.toFixed(2)}</span>
             </div>
-            <Button size="lg" className="mt-6 w-full font-semibold">
-              Proceed to Checkout
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-            <p className="mt-3 text-center text-xs text-muted-foreground">
-              Secure 256-bit encrypted checkout
-            </p>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Shipping</span>
+              <span>{shipping === 0 ? 'Free' : `$${shipping.toFixed(2)}`}</span>
+            </div>
+            {remainingForFreeShipping > 0 && (
+              <p className="text-xs text-muted-foreground pt-1">
+                Add ${remainingForFreeShipping.toFixed(2)} more for free shipping.
+              </p>
+            )}
           </div>
+
+          <div className="border-t pt-4 flex justify-between font-bold text-lg">
+            <span>Total</span>
+            <span>${total.toFixed(2)}</span>
+          </div>
+
+          {error && (
+            <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg">
+              {error}
+            </p>
+          )}
+
+          <Button
+            className="w-full"
+            size="lg"
+            onClick={handleCheckout}
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Redirecting to Stripe...
+              </>
+            ) : (
+              <>
+                Proceed to Checkout
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </>
+            )}
+          </Button>
         </div>
       </div>
     </div>
